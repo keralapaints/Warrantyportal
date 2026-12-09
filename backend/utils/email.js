@@ -1,4 +1,5 @@
 const { Resend } = require("resend");
+const { allPurchases } = require("./purchases");
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -86,7 +87,7 @@ async function sendRegistrationApprovedEmail(registration) {
         <p style="font-size: 14px; color: #0b1f2a;">
           If you ever need to raise a claim, go to
           <a href="${escapeHtml(claimUrl)}">${escapeHtml(claimUrl)}</a>
-          and enter your invoice number (${escapeHtml(registration.invoiceNumber)}) and the mobile number
+          and enter your invoice number (${escapeHtml(allPurchases(registration).map((p) => p.invoiceNumber).join(", "))}) and the mobile number
           you registered with.
         </p>
         <p style="font-size: 13px; color: #56697a;">
@@ -170,7 +171,7 @@ async function sendRegistrationRejectedEmail(registration) {
           <strong>Reason:</strong> ${escapeHtml(registration.rejectionReason)}
         </div>
         <p style="font-size: 14px; color: #0b1f2a; margin-bottom: 6px;"><strong>What you can do</strong></p>
-             <ul style="font-size: 14px; color: #0b1f2a; margin-top: 0; padding-left: 20px;">
+        <ul style="font-size: 14px; color: #0b1f2a; margin-top: 0; padding-left: 20px;">
           <li style="margin-bottom: 6px;">
             If a detail was wrong or missing, register again with the correct details at
             <a href="${escapeHtml(registerUrl)}">${escapeHtml(registerUrl)}</a>.

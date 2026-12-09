@@ -8,6 +8,7 @@ const { logActivity } = require("../utils/activityLog");
 const { sendRegistrationApprovedEmail, sendRegistrationRejectedEmail } = require("../utils/email");
 const { asText, containsRegex, exactRegex } = require("../utils/regex");
 const { claimEligibility } = require("../utils/claimEligibility");
+const { allPurchases, findPurchaseByInvoice, buildAdditionalPurchases } = require("../utils/purchases");
 
 const router = express.Router();
 
@@ -140,6 +141,8 @@ router.post("/register", async (req, res) => {
 
     const itemsError = validateItemsAndApplications(items, applications);
     if (itemsError) return res.status(400).json({ message: itemsError });
+    const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
+    if (extras.error) return res.status(400).json({ message: extras.error });
 
     if (req.body.purchaseDate) {
       const purchaseDate = new Date(req.body.purchaseDate);
@@ -152,12 +155,16 @@ router.post("/register", async (req, res) => {
       }
     }
 
-    const invoiceRe = exactRegex(req.body.invoiceNumber);
+    const invoiceRes = [req.body.invoiceNumber, ...extras.value.map((p) => p.invoiceNumber)]
+      .map((n) => exactRegex(n)).filter(Boolean);
     const siteRe = exactRegex(req.body.siteName);
-    if (invoiceRe && siteRe && Array.isArray(items)) {
+    if (invoiceRes.length && siteRe && Array.isArray(items)) {
       const productNames = items.map((it) => it.product).filter(Boolean);
       const existing = await WarrantyRegistration.findOne({
-        invoiceNumber: invoiceRe,
+        $or: [
+          { invoiceNumber: { $in: invoiceRes } },
+          { "additionalPurchases.invoiceNumber": { $in: invoiceRes } },
+        ],
         siteName: siteRe,
         "items.product": { $in: productNames },
         status: { $nin: ["REJECTED", "CANCELLED"] }, // a rejected registration doesn't block registering again
@@ -173,6 +180,7 @@ router.post("/register", async (req, res) => {
     for (const field of TOP_LEVEL_FIELDS) {
       if (req.body[field] !== undefined) payload[field] = req.body[field];
     }
+    payload.additionalPurchases = extras.value;
     payload.items = buildItemsPayload(items);
     payload.applications = buildApplicationsPayload(applications);
     payload.surfaceCondition = surfaceCondition;
@@ -222,8 +230,9 @@ router.get("/verify", async (req, res) => {
 
     // A customer who was rejected and registered again has two records for the same invoice.
     // Show the newest one that is still alive; only fall back to a rejected one if that is all there is.
+    // The invoice can be any one of the invoices on the registration.
     const matches = await WarrantyRegistration.find({
-      invoiceNumber: invoiceRe,
+      $or: [{ invoiceNumber: invoiceRe }, { "additionalPurchases.invoiceNumber": invoiceRe }],
       mobileNumber: mobile,
     }).sort({ createdAt: -1 });
     const registration = matches.find((r) => !["REJECTED", "CANCELLED"].includes(r.status)) || matches[0];
@@ -238,6 +247,7 @@ router.get("/verify", async (req, res) => {
     // The Claim page uses this to explain "still under review" / "warranty ended"
     // up front, instead of letting the person fill in a claim that will be refused.
     const eligibility = claimEligibility(registration);
+    const purchase = findPurchaseByInvoice(registration, req.query.invoiceNumber) || allPurchases(registration)[0];
 
     res.json({
       registered: true,
@@ -250,9 +260,10 @@ router.get("/verify", async (req, res) => {
       siteName: registration.siteName,
       street: registration.street,
       siteDistrict: registration.siteDistrict,
-      purchaseDistrict: registration.purchaseDistrict,
-      outlet: registration.outlet,
-      invoiceNumber: registration.invoiceNumber,
+      purchaseDistrict: purchase.purchaseDistrict,
+      outlet: purchase.outlet,
+      invoiceNumber: purchase.invoiceNumber, // the invoice the customer typed
+      invoices: allPurchases(registration).map((p) => p.invoiceNumber),
       items: registration.items.map((item, i) => ({
         ...publicItem(item),
         warrantyExpiresOn: eligibility.items[i].expiresOn,
@@ -277,7 +288,7 @@ router.get("/", async (req, res) => {
     if (status) filter.status = status;
     const re = containsRegex(search);
     if (re) {
-      filter.$or = [{ token: re }, { publicCode: re }, { customerName: re }, { mobileNumber: re }, { invoiceNumber: re }];
+      filter.$or = [{ token: re }, { publicCode: re }, { customerName: re }, { mobileNumber: re }, { invoiceNumber: re }, { "additionalPurchases.invoiceNumber": re }];
     }
     const registrations = await WarrantyRegistration.find(filter).sort({ createdAt: -1 });
     res.json(registrations);
@@ -300,6 +311,8 @@ router.post("/", requireRole("admin"), async (req, res) => {
 
     const itemsError = validateItemsAndApplications(items, applications);
     if (itemsError) return res.status(400).json({ message: itemsError });
+    const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
+    if (extras.error) return res.status(400).json({ message: extras.error });
 
     const reason = asText(rejectionReason);
     if (status === "REJECTED" && !reason) {
@@ -320,6 +333,7 @@ router.post("/", requireRole("admin"), async (req, res) => {
     for (const field of TOP_LEVEL_FIELDS) {
       if (req.body[field] !== undefined) payload[field] = req.body[field];
     }
+    payload.additionalPurchases = extras.value;
     payload.items = buildItemsPayload(items);
     payload.applications = buildApplicationsPayload(applications);
     payload.surfaceCondition = surfaceCondition;
@@ -375,6 +389,8 @@ router.patch("/:id", requireRole("admin"), async (req, res) => {
 
     const itemsError = validateItemsAndApplications(items, applications);
     if (itemsError) return res.status(400).json({ message: itemsError });
+    const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
+    if (extras.error) return res.status(400).json({ message: extras.error });
 
     // Rejecting needs a reason (unless one is already on file from an earlier rejection).
     const reason = asText(rejectionReason);
@@ -385,6 +401,7 @@ router.patch("/:id", requireRole("admin"), async (req, res) => {
     for (const field of TOP_LEVEL_FIELDS) {
       if (req.body[field] !== undefined) registration[field] = req.body[field];
     }
+    registration.additionalPurchases = extras.value;
     registration.items = buildItemsPayload(items);
     registration.applications = buildApplicationsPayload(applications);
     registration.surfaceCondition = surfaceCondition;

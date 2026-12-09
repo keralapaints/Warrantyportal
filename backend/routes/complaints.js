@@ -8,6 +8,7 @@ const { logActivity } = require("../utils/activityLog");
 const { sendClaimSolvedEmail } = require("../utils/email");
 const { containsRegex, asText, exactRegex } = require("../utils/regex");
 const { claimEligibility, itemCoverage, matchRequestedItems, formatDate } = require("../utils/claimEligibility");
+const { findPurchaseByInvoice } = require("../utils/purchases");
 
 const router = express.Router();
 
@@ -57,8 +58,8 @@ router.post("/", async (req, res) => {
     const registration = await WarrantyRegistration.findOne({ publicCode: warrantyToken.toUpperCase() });
     const invoiceRe = exactRegex(req.body.invoiceNumber);
     const mobile = asText(req.body.contactNumber);
-    const detailsMatch =
-      registration && invoiceRe && mobile && invoiceRe.test(registration.invoiceNumber) && registration.mobileNumber === mobile;
+    const purchase = registration && invoiceRe ? findPurchaseByInvoice(registration, req.body.invoiceNumber) : null;
+    const detailsMatch = registration && purchase && mobile && registration.mobileNumber === mobile;
     if (!detailsMatch) {
       return res.status(400).json({
         message: "We couldn't verify those details. Check the invoice number and mobile number you registered with.",
@@ -90,11 +91,11 @@ router.post("/", async (req, res) => {
       warrantyToken: registration.token,
       date: new Date(),
       district: registration.siteDistrict,
-      outlet: registration.outlet,
+      outlet: purchase.outlet, // the outlet of the invoice the customer used
       customerName: registration.customerName,
       contactNumber: registration.mobileNumber,
       address: `${registration.siteName}, ${registration.street}`,
-      invoiceNumber: registration.invoiceNumber,
+      invoiceNumber: purchase.invoiceNumber,
       complaintText: req.body.complaintText,
       items: matched.indexes.map((i) => registration.items[i].toObject()),
     });

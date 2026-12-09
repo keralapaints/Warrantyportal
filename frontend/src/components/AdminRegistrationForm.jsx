@@ -69,6 +69,7 @@ function emptyForm() {
     siteName: "", houseNo: "", street: "", panchayat: "", siteDistrict: "", siteState: "Kerala",
     pincode: "", propertyType: "", paintingType: "", buildingAge: "",
     purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "",
+    extraPurchases: [],
     items: [newItem()],
     applications: [newApplication()],
     puttyUsed: "", puttyBrand: "", primerUsed: "", primerBrand: "", primerProductName: "", primerCoats: "",
@@ -83,7 +84,7 @@ function emptyForm() {
 function fromRegistration(r) {
   return {
     status: r.status || "SUBMITTED",
-        rejectionReason: r.rejectionReason || "",
+    rejectionReason: r.rejectionReason || "",
     customerName: r.customerName || "", mobileNumber: r.mobileNumber || "", email: r.email || "",
     customerType: r.customerType || "", alternateMobile: r.alternateMobile || "",
     siteName: r.siteName || "", houseNo: r.houseNo || "", street: r.street || "", panchayat: r.panchayat || "",
@@ -93,6 +94,12 @@ function fromRegistration(r) {
     purchaseDate: toDateInput(r.purchaseDate) || todayISO(),
     invoiceNumber: r.invoiceNumber || "", purchaseState: r.purchaseState || "Kerala",
     purchaseDistrict: r.purchaseDistrict || "", outlet: r.outlet || "",
+    extraPurchases: (r.additionalPurchases || []).map((p, i) => ({
+      uid: `p${i}`,
+      purchaseDate: toDateInput(p.purchaseDate) || todayISO(),
+      invoiceNumber: p.invoiceNumber || "", purchaseState: p.purchaseState || "Kerala",
+      purchaseDistrict: p.purchaseDistrict || "", outlet: p.outlet || "",
+    })),
     items: (r.items && r.items.length > 0
       ? r.items.map((it) => ({
           uid: itemUid++,
@@ -174,6 +181,34 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
     setForm((f) => ({ ...f, purchaseDistrict: e.target.value, outlet: "" }));
   }
 
+  // ---- Extra invoices (invoice 2, 3 ...) ----
+  function addPurchase() {
+    setForm((f) => ({
+      ...f,
+      extraPurchases: [
+        ...f.extraPurchases,
+        { uid: `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`, purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "" },
+      ],
+    }));
+  }
+  function removePurchase(index) {
+    setForm((f) => ({ ...f, extraPurchases: f.extraPurchases.filter((_, i) => i !== index) }));
+  }
+  function updatePurchase(index, key) {
+    return (e) => {
+      const value = e.target.value;
+      setForm((f) => ({
+        ...f,
+        extraPurchases: f.extraPurchases.map((p, i) => {
+          if (i !== index) return p;
+          if (key === "purchaseState") return { ...p, purchaseState: value, purchaseDistrict: "", outlet: "" };
+          if (key === "purchaseDistrict") return { ...p, purchaseDistrict: value, outlet: "" };
+          return { ...p, [key]: value };
+        }),
+      }));
+    };
+  }
+
   function updateItem(index, key) {
     return (e) => {
       const value = e.target.value;
@@ -244,6 +279,21 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
     if (!form.purchaseDistrict) e.purchaseDistrict = "Select the purchase district.";
     if (!form.outlet) e.outlet = "Select the outlet.";
 
+    const seenInvoices = new Set([form.invoiceNumber.trim().toLowerCase()]);
+    const purchaseErrors = form.extraPurchases.map((p) => {
+      const pe = {};
+      if (!p.purchaseDate) pe.purchaseDate = "Select the purchase date.";
+      const inv = p.invoiceNumber.trim().toLowerCase();
+      if (!inv) pe.invoiceNumber = "Enter the invoice number.";
+      else if (seenInvoices.has(inv)) pe.invoiceNumber = "This invoice number is already entered.";
+      seenInvoices.add(inv);
+      if (!p.purchaseState) pe.purchaseState = "Select the purchase state.";
+      if (!p.purchaseDistrict) pe.purchaseDistrict = "Select the purchase district.";
+      if (!p.outlet) pe.outlet = "Select the outlet.";
+      return pe;
+    });
+    if (purchaseErrors.some((pe) => Object.keys(pe).length > 0)) e.extraPurchases = purchaseErrors;
+
     const itemErrors = form.items.map((it) => {
       const ie = {};
       if (!it.product) ie.product = "Select a product.";
@@ -303,9 +353,16 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
 
     setSubmitting(true);
     try {
-      const { items, applications, ...rest } = form;
+      const { items, applications, extraPurchases, ...rest } = form;
       const payload = {
         ...rest,
+        additionalPurchases: extraPurchases.map((p) => ({
+          purchaseDate: p.purchaseDate,
+          invoiceNumber: p.invoiceNumber.trim(),
+          purchaseState: p.purchaseState,
+          purchaseDistrict: p.purchaseDistrict,
+          outlet: p.outlet,
+        })),
         items: items.map((it) => ({
           product: it.product,
           packSize: it.packSize,
@@ -330,7 +387,7 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
           ? await client.patch(`/warranty/${registrationId}`, payload)
           : await client.post("/warranty", payload);
 
-     onSaved(data.registration, data.approvalEmail, data.rejectionEmail);
+      onSaved(data.registration, data.approvalEmail, data.rejectionEmail);
     } catch (err) {
       setSubmitError(err.response?.data?.message || "Could not save. Please try again.");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -360,7 +417,7 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
               ))}
             </select>
           </Field>
-                    {form.status === "REJECTED" && (
+          {form.status === "REJECTED" && (
             <Field
               label="Reason for rejection"
               error={errors.rejectionReason}
@@ -484,6 +541,51 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
               </select>
             </Field>
           </div>
+
+            {form.extraPurchases.map((p, index) => {
+              const pe = errors.extraPurchases?.[index] || {};
+              const districts = p.purchaseState ? DISTRICTS_BY_STATE[p.purchaseState] || [] : [];
+              const outlets = p.purchaseDistrict ? OUTLETS_BY_DISTRICT[p.purchaseDistrict] || [] : [];
+              return (
+                <div className="item-row" key={p.uid}>
+                  <div className="item-row-head">
+                    <span className="item-number">Invoice {index + 2}</span>
+                    <button type="button" className="item-remove" onClick={() => removePurchase(index)}>Remove</button>
+                  </div>
+                  <div className="grid grid-2">
+                    <Field label="Purchase date" error={pe.purchaseDate}>
+                      <input type="date" value={p.purchaseDate} onChange={updatePurchase(index, "purchaseDate")} />
+                    </Field>
+                    <Field label="Invoice number" error={pe.invoiceNumber}>
+                      <input type="text" value={p.invoiceNumber} onChange={updatePurchase(index, "invoiceNumber")} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-3">
+                    <Field label="Purchase state" error={pe.purchaseState}>
+                      <select value={p.purchaseState} onChange={updatePurchase(index, "purchaseState")}>
+                        <option value="">Select state</option>
+                        {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Purchase district" error={pe.purchaseDistrict} hint={!p.purchaseState ? "Select a state first" : undefined}>
+                      <select value={p.purchaseDistrict} onChange={updatePurchase(index, "purchaseDistrict")} disabled={!p.purchaseState}>
+                        <option value="">{p.purchaseState ? "Select district" : "Select a state first"}</option>
+                        {districts.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Outlet / dealer" error={pe.outlet} hint={!p.purchaseDistrict ? "Select a district first" : undefined}>
+                      <select value={p.outlet} onChange={updatePurchase(index, "outlet")} disabled={!p.purchaseDistrict}>
+                        <option value="">{p.purchaseDistrict ? "Select outlet" : "Select a district first"}</option>
+                        {outlets.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                </div>
+              );
+            })}
+          <button type="button" className="btn btn-ghost add-item-btn" onClick={addPurchase}>
+            + Add another invoice
+          </button>
         </div>
 
         <div className="section">

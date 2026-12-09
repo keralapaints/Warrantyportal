@@ -102,7 +102,18 @@ export function buildWarrantyPdf(JsPDF, { token, status, form, claimUrl }) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
   setColor(INK);
-  doc.text(clean(form.invoiceNumber) || "-", MARGIN + 16, y + 64);
+  // One invoice prints large; several are listed smaller (wrapped) so they fit the box.
+  const invoiceList = [form.invoiceNumber, ...(form.additionalPurchases || []).map((p) => p.invoiceNumber)]
+    .filter((v) => clean(v))
+    .map(clean)
+    .join(", ");
+  if (invoiceList.length > 18) {
+    doc.setFontSize(10);
+    doc.text(doc.splitTextToSize(invoiceList, CONTENT_W / 2 - 24).slice(0, 2), MARGIN + 16, y + 62);
+    doc.setFontSize(15);
+  } else {
+    doc.text(invoiceList || "-", MARGIN + 16, y + 64);
+  }
   doc.text(clean(form.mobileNumber) || "-", colX2, y + 64);
 
   doc.setFont("helvetica", "normal");
@@ -187,6 +198,14 @@ export function buildWarrantyPdf(JsPDF, { token, status, form, claimUrl }) {
     ["Outlet / dealer", form.outlet],
     ["District / state", [form.purchaseDistrict, form.purchaseState].filter(Boolean).join(", ")],
   ]);
+  (form.additionalPurchases || []).forEach((p, i) => {
+    pairs([
+      [`Invoice ${i + 2} - purchase date`, fmtDate(p.purchaseDate)],
+      [`Invoice ${i + 2} - number`, p.invoiceNumber],
+      ["Outlet / dealer", p.outlet],
+      ["District / state", [p.purchaseDistrict, p.purchaseState].filter(Boolean).join(", ")],
+    ]);
+  });
 
   // ---- Products table ----
   sectionTitle("Products registered");
@@ -307,7 +326,7 @@ export function buildWarrantyPdf(JsPDF, { token, status, form, claimUrl }) {
   const next = doc.splitTextToSize(
     "Your registration is now under review. This document acknowledges that it was received - it is not the approval. " +
       "You will be emailed at the address above once it is approved. To raise a claim later, use the Claim Warranty page " +
-      "with the invoice number and mobile number shown at the top of this document. Please keep your original purchase invoice.",
+      "with any one of the invoice numbers and the mobile number shown at the top of this document. Please keep your original purchase invoice.",
     CONTENT_W - 28
   );
   doc.text(next, MARGIN + 14, y + 36);

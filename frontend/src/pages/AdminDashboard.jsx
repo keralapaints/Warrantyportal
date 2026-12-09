@@ -314,7 +314,7 @@ function RegistrationsPanel() {
     setFormMode("edit");
     setSelected(null);
   }
-    function handleSaved(_saved, approvalEmail, rejectionEmail) {
+  function handleSaved(_saved, approvalEmail, rejectionEmail) {
     setFormMode(null);
     setFormInitialData(null);
     setNotice(
@@ -428,7 +428,7 @@ function RegistrationDetailModal({ registration: r, onClose, onEdit, onDelete, d
         </div>
 
         <h2>{r.customerName}</h2>
-                {r.status === "REJECTED" && (
+        {r.status === "REJECTED" && (
           <div className="reject-note">
             <strong>Rejected:</strong> {r.rejectionReason || "no reason was recorded"}
             <span>To fix it: click Edit, correct the details, then set the status back to Submitted or Approved.</span>
@@ -461,6 +461,14 @@ function RegistrationDetailModal({ registration: r, onClose, onEdit, onDelete, d
           <Detail label="Invoice number" value={r.invoiceNumber} />
           <Detail label="Outlet" value={r.outlet} />
           <Detail label="Purchase district / state" value={`${r.purchaseDistrict} / ${r.purchaseState}`} />
+          {(r.additionalPurchases || []).map((p, i) => (
+            <Detail
+              key={p.invoiceNumber}
+              label={`Invoice ${i + 2}`}
+              value={`${p.invoiceNumber} · ${formatDate(p.purchaseDate)} · ${p.outlet} (${p.purchaseDistrict}, ${p.purchaseState})`}
+              full
+            />
+          ))}
         </div>
 
         <span className="detail-label">Products</span>

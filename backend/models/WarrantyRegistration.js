@@ -94,6 +94,21 @@ const warrantyRegistrationSchema = new mongoose.Schema(
     purchaseState: { type: String, required: true, trim: true },
     purchaseDistrict: { type: String, required: true, trim: true },
     outlet: { type: String, required: true, trim: true },
+        additionalPurchases: {
+      type: [
+        new mongoose.Schema(
+          {
+            purchaseDate: { type: Date, required: true },
+            invoiceNumber: { type: String, required: true, trim: true, index: true },
+            purchaseState: { type: String, required: true, trim: true },
+            purchaseDistrict: { type: String, required: true, trim: true },
+            outlet: { type: String, required: true, trim: true },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
 
     items: {
       type: [warrantyItemSchema],
