@@ -479,7 +479,8 @@ function RegistrationDetailModal({ registration: r, onClose, onEdit, onDelete, d
               <span className="item-line-meta">
                 {it.shadeType} · {it.containers} × {it.packSize}
                 {it.totalQuantity ? ` (${it.totalQuantity})` : ""} · Batch {(it.batchNumbers || []).join(", ")}
-                {it.warrantyPeriod ? ` · ${it.warrantyPeriod}` : ""}
+                  {it.warrantyPeriod ? ` · ${it.warrantyPeriod}` : ""}
+                {` · Invoice ${it.invoiceNumber || r.invoiceNumber}`}
               </span>
             </div>
           ))}

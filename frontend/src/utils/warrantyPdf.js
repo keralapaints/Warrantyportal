@@ -210,12 +210,13 @@ export function buildWarrantyPdf(JsPDF, { token, status, form, claimUrl }) {
   // ---- Products table ----
   sectionTitle("Products registered");
   const cols = [
-    { label: "Product", w: 135 },
-    { label: "Pack size", w: 55 },
-    { label: "Containers", w: 58 },
-    { label: "Shade", w: 70 },
-    { label: "Batch number(s)", w: 112 },
-    { label: "Warranty", w: 85 },
+    { label: "Product", w: 118 },
+    { label: "Invoice", w: 68 },
+    { label: "Pack size", w: 50 },
+    { label: "Containers", w: 54 },
+    { label: "Shade", w: 56 },
+    { label: "Batch number(s)", w: 83 },
+    { label: "Warranty", w: 86 },
   ];
   const drawHeaderRow = () => {
     doc.setFillColor(...NAVY);
@@ -233,7 +234,8 @@ export function buildWarrantyPdf(JsPDF, { token, status, form, claimUrl }) {
   drawHeaderRow();
   (form.items || []).forEach((it, idx) => {
     const cells = [
-      clean(it.product),
+           clean(it.product),
+      clean(it.invoiceNumber || form.invoiceNumber),
       clean(it.packSize),
       clean(it.containers),
       clean(it.shadeType),

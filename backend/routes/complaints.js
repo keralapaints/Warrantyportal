@@ -77,6 +77,15 @@ router.post("/", async (req, res) => {
     if (matched.error) {
       return res.status(400).json({ message: matched.error });
     }
+    // If every product being claimed was bought on one invoice, the claim is filed against that
+    // invoice (and its outlet); otherwise it uses the invoice the customer typed.
+    const claimedInvoices = new Set(
+      matched.indexes.map((i) => String(registration.items[i].invoiceNumber || "").trim().toLowerCase()).filter(Boolean)
+    );
+    let claimPurchase = purchase;
+    if (claimedInvoices.size === 1) {
+      claimPurchase = findPurchaseByInvoice(registration, [...claimedInvoices][0]) || purchase;
+    }
     const coverage = itemCoverage(registration);
     const expired = matched.indexes.map((i) => coverage[i]).find((c) => c.expired);
     if (expired) {
@@ -91,11 +100,11 @@ router.post("/", async (req, res) => {
       warrantyToken: registration.token,
       date: new Date(),
       district: registration.siteDistrict,
-      outlet: purchase.outlet, // the outlet of the invoice the customer used
+     outlet: claimPurchase.outlet, // the outlet of the invoice the claimed products were bought o
       customerName: registration.customerName,
       contactNumber: registration.mobileNumber,
       address: `${registration.siteName}, ${registration.street}`,
-      invoiceNumber: purchase.invoiceNumber,
+      invoiceNumber: claimPurchase.invoiceNumber,
       complaintText: req.body.complaintText,
       items: matched.indexes.map((i) => registration.items[i].toObject()),
     });

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // list — add or remove a section and it follows.
 
 const SHORT_LABELS = {
+  "purchase and products": "Purchase",
   "products purchased": "Products",
   "painting system used": "Painting",
   "surface condition before painting": "Surface",

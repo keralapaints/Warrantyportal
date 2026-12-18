@@ -6,6 +6,8 @@ const YES_NO_UNKNOWN = ["Yes", "No", "Not Known"];
 
 const warrantyItemSchema = new mongoose.Schema(
   {
+    // Which of the registration's invoices this product was bought on ("" on older records = invoice 1).
+    invoiceNumber: { type: String, trim: true, default: "" },
     product: { type: String, required: true, trim: true },
     packSize: { type: String, required: true, trim: true },
     containers: { type: Number, required: true, min: 1 },

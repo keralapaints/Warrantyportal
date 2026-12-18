@@ -16,8 +16,9 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 const YES_NO_UNKNOWN = ["Yes", "No", "Not Known"];
 
 let itemUid = 0;
-const newItem = (presetProduct = "") => ({
+const newItem = (presetProduct = "", invoiceKey = "main") => ({
   uid: itemUid++,
+  invoiceKey, // "main" = the first invoice, otherwise the uid of an extra invoice
   product: presetProduct,
   packSize: "",
   containers: "",
@@ -62,7 +63,8 @@ const emptyForm = {
   customerName: "", mobileNumber: "", email: "", customerType: "", alternateMobile: "",
   siteName: "", houseNo: "", street: "", panchayat: "", siteDistrict: "", siteState: "Kerala",
   pincode: "", propertyType: "", paintingType: "", buildingAge: "",
-  purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "",   extraPurchases: [],
+  purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "",
+  extraPurchases: [], // invoice 2, 3 ...
   items: [newItem()],
   applications: [newApplication()],
   puttyUsed: "", puttyBrand: "", primerUsed: "", primerBrand: "", primerProductName: "", primerCoats: "",
@@ -169,17 +171,28 @@ export default function WarrantyRegister() {
   function updatePurchaseDistrict(e) {
     setForm((f) => ({ ...f, purchaseDistrict: e.target.value, outlet: "" }));
   }
+
+  // ---- Extra invoices (invoice 2, 3 ...) ----
   function addPurchase() {
+    const uid = `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     setForm((f) => ({
       ...f,
       extraPurchases: [
         ...f.extraPurchases,
-        { uid: `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`, purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "" },
+        { uid, purchaseDate: todayISO(), invoiceNumber: "", purchaseState: "Kerala", purchaseDistrict: "", outlet: "" },
       ],
+      items: [...f.items, newItem("", uid)],
     }));
   }
   function removePurchase(index) {
-    setForm((f) => ({ ...f, extraPurchases: f.extraPurchases.filter((_, i) => i !== index) }));
+    setForm((f) => {
+      const gone = f.extraPurchases[index];
+      return {
+        ...f,
+        extraPurchases: f.extraPurchases.filter((_, i) => i !== index),
+        items: f.items.filter((it) => it.invoiceKey !== gone.uid),
+      };
+    });
   }
   function updatePurchase(index, key) {
     return (e) => {
@@ -208,14 +221,14 @@ export default function WarrantyRegister() {
       }));
     };
   }
-  function addItem() {
-    setForm((f) => ({ ...f, items: [...f.items, newItem()] }));
+  function addItemTo(invoiceKey) {
+    setForm((f) => ({ ...f, items: [...f.items, newItem("", invoiceKey)] }));
   }
   function addPackSizeFor(index) {
     setForm((f) => {
       const product = f.items[index].product;
       const copy = [...f.items];
-      copy.splice(index + 1, 0, newItem(product));
+      copy.splice(index + 1, 0, newItem(product, f.items[index].invoiceKey));
       return { ...f, items: copy };
     });
   }
@@ -266,7 +279,7 @@ export default function WarrantyRegister() {
     if (!form.purchaseState) e.purchaseState = "Select the purchase state.";
     if (!form.purchaseDistrict) e.purchaseDistrict = "Select the purchase district.";
     if (!form.outlet) e.outlet = "Select the outlet.";
-        const seenInvoices = new Set([form.invoiceNumber.trim().toLowerCase()]);
+    const seenInvoices = new Set([form.invoiceNumber.trim().toLowerCase()]);
     const purchaseErrors = form.extraPurchases.map((p) => {
       const pe = {};
       if (!p.purchaseDate) pe.purchaseDate = "Select the purchase date.";
@@ -343,6 +356,8 @@ export default function WarrantyRegister() {
     setSubmitting(true);
     try {
       const { items, applications, extraPurchases, ...rest } = form;
+      const invoiceOf = (key) =>
+        key === "main" ? form.invoiceNumber.trim() : (extraPurchases.find((p) => p.uid === key)?.invoiceNumber || "").trim();
       const payload = {
         ...rest,
         additionalPurchases: extraPurchases.map((p) => ({
@@ -353,6 +368,7 @@ export default function WarrantyRegister() {
           outlet: p.outlet,
         })),
         items: items.map((it) => ({
+          invoiceNumber: invoiceOf(it.invoiceKey),
           product: it.product,
           packSize: it.packSize,
           containers: Number(it.containers),
@@ -393,6 +409,7 @@ export default function WarrantyRegister() {
           additionalPurchases: form.extraPurchases,
           items: form.items.map((it) => ({
             ...it,
+            invoiceNumber: it.invoiceKey === "main" ? form.invoiceNumber.trim() : (form.extraPurchases.find((p) => p.uid === it.invoiceKey)?.invoiceNumber || "").trim(),
             warrantyPeriod: WARRANTY_YEARS_BY_PRODUCT[it.product] || "",
           })),
         },
@@ -404,6 +421,82 @@ export default function WarrantyRegister() {
     } finally {
       setPdfBusy(false);
     }
+  }
+
+  // One product row. Used inside every invoice card. `index` is the position in form.items,
+  // `number` is the product's number within its own invoice.
+  function renderItem(item, index, number, canRemove) {
+    const ie = errors.items?.[index] || {};
+    const packOptions = item.product ? QUANTITIES_BY_PRODUCT[item.product] || [] : [];
+    const warrantyLabel = item.product ? WARRANTY_YEARS_BY_PRODUCT[item.product] : "";
+    return (
+      <div className="item-row product-row" key={item.uid}>
+        <div className="item-row-head">
+          <span className="item-number">Product {number}</span>
+          {canRemove && (
+            <button type="button" className="item-remove" onClick={() => removeItem(index)}>Remove</button>
+          )}
+        </div>
+        <div className="grid grid-2">
+          <Field label="Product name" error={ie.product}>
+            <select value={item.product} onChange={updateItem(index, "product")}>
+              <option value="">Select product</option>
+              {PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </Field>
+          <Field label="Pack size" error={ie.packSize} hint={!item.product ? "Select a product first" : undefined}>
+            <select value={item.packSize} onChange={updateItem(index, "packSize")} disabled={!item.product}>
+              <option value="">{item.product ? "Select pack size" : "Select a product first"}</option>
+              {packOptions.map((q) => <option key={q} value={q}>{q}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        {warrantyLabel && (
+          <div className="warranty-chip">
+            Warranty on this product: <strong>{warrantyLabel}</strong>
+          </div>
+        )}
+
+        <div className="grid grid-2">
+          <Field label="Number of containers" error={ie.containers}>
+            <input type="number" min="1" value={item.containers} onChange={updateItem(index, "containers")} />
+          </Field>
+          <Field label="Shade type" error={ie.shadeType}>
+            <select value={item.shadeType} onChange={updateItem(index, "shadeType")}>
+              <option value="">Select</option>
+              <option value="White">White</option>
+              <option value="Tinted Shade">Tinted Shade</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Batch number(s)" error={ie.batchNumbersText} hint="Separate multiple batch numbers with commas">
+          <input type="text" placeholder="e.g. B4471, B4472" value={item.batchNumbersText} onChange={updateItem(index, "batchNumbersText")} />
+        </Field>
+
+        {item.product && (
+          <button type="button" className="add-packsize-btn" onClick={() => addPackSizeFor(index)}>
+            + Add pack size for {item.product}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // The products that belong to one invoice, with their add / remove buttons.
+  function renderInvoiceProducts(invoiceKey) {
+    const rows = form.items.map((item, index) => ({ item, index })).filter((r) => r.item.invoiceKey === invoiceKey);
+    return (
+      <div className="invoice-products">
+        <span className="invoice-products-title">Products bought on this invoice</span>
+        <div className="items-list">
+          {rows.map((r, n) => renderItem(r.item, r.index, n + 1, rows.length > 1))}
+        </div>
+        <button type="button" className="btn btn-ghost add-item-btn" onClick={() => addItemTo(invoiceKey)}>
+          + Add another product to this invoice
+        </button>
+      </div>
+    );
   }
 
   if (result) {
@@ -447,7 +540,7 @@ export default function WarrantyRegister() {
         <div className="glass-card form-card">
           <span className="eyebrow">Kerala Paints · Warranty</span>
           <h1>Register your warranty</h1>
-                  <p className="form-intro">
+          <p className="form-intro">
             Register once your painting job is complete. All sections marked mandatory must be completed.
           </p>
 
@@ -603,155 +696,100 @@ export default function WarrantyRegister() {
               </div>
             </div>
 
-            {/* --- Purchase --- */}
+            {/* --- Purchase: one card per invoice, each with its own products --- */}
             <div className="section">
-              <h3>Purchase</h3>
-              <div className="grid grid-2">
-                <Field label="Purchase date" error={errors.purchaseDate}>
-                  <input type="date" value={form.purchaseDate} onChange={update("purchaseDate")} max={todayISO()} />
-                </Field>
-                <Field label="Invoice number" error={errors.invoiceNumber}>
-                  <input type="text" value={form.invoiceNumber} onChange={update("invoiceNumber")} />
-                </Field>
-              </div>
-              <div className="grid grid-3">
-                <Field label="Purchase state" error={errors.purchaseState}>
-                  <select value={form.purchaseState} onChange={updatePurchaseState}>
-                    <option value="">Select state</option>
-                    {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </Field>
-                <Field
-                  label="Purchase district"
-                  error={errors.purchaseDistrict}
-                  hint={!form.purchaseState ? "Select a state first" : undefined}
-                >
-                  <select value={form.purchaseDistrict} onChange={updatePurchaseDistrict} disabled={!form.purchaseState}>
-                    <option value="">{form.purchaseState ? "Select district" : "Select a state first"}</option>
-                    {purchaseDistrictOptions.map((d) => <option key={d} value={d}>{d}</option>)}
-                  </select>
-                </Field>
-                <Field
-                  label="Outlet / dealer"
-                  error={errors.outlet}
-                  hint={!form.purchaseDistrict ? "Select a district first" : undefined}
-                >
-                  <select value={form.outlet} onChange={update("outlet")} disabled={!form.purchaseDistrict}>
-                    <option value="">{form.purchaseDistrict ? "Select outlet" : "Select a district first"}</option>
-                    {outletOptions.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                </Field>
-              </div>
-                            {form.extraPurchases.map((p, index) => {
-                const pe = errors.extraPurchases?.[index] || {};
-                const districts = p.purchaseState ? DISTRICTS_BY_STATE[p.purchaseState] || [] : [];
-                const outlets = p.purchaseDistrict ? OUTLETS_BY_DISTRICT[p.purchaseDistrict] || [] : [];
-                return (
-                  <div className="item-row" key={p.uid}>
-                    <div className="item-row-head">
-                      <span className="item-number">Invoice {index + 2}</span>
-                      <button type="button" className="item-remove" onClick={() => removePurchase(index)}>Remove</button>
-                    </div>
-                    <div className="grid grid-2">
-                      <Field label="Purchase date" error={pe.purchaseDate}>
-                        <input type="date" value={p.purchaseDate} onChange={updatePurchase(index, "purchaseDate")} max={todayISO()} />
-                      </Field>
-                      <Field label="Invoice number" error={pe.invoiceNumber}>
-                        <input type="text" value={p.invoiceNumber} onChange={updatePurchase(index, "invoiceNumber")} />
-                      </Field>
-                    </div>
-                    <div className="grid grid-3">
-                      <Field label="Purchase state" error={pe.purchaseState}>
-                        <select value={p.purchaseState} onChange={updatePurchase(index, "purchaseState")}>
-                          <option value="">Select state</option>
-                          {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Purchase district" error={pe.purchaseDistrict} hint={!p.purchaseState ? "Select a state first" : undefined}>
-                        <select value={p.purchaseDistrict} onChange={updatePurchase(index, "purchaseDistrict")} disabled={!p.purchaseState}>
-                          <option value="">{p.purchaseState ? "Select district" : "Select a state first"}</option>
-                          {districts.map((d) => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Outlet / dealer" error={pe.outlet} hint={!p.purchaseDistrict ? "Select a district first" : undefined}>
-                        <select value={p.outlet} onChange={updatePurchase(index, "outlet")} disabled={!p.purchaseDistrict}>
-                          <option value="">{p.purchaseDistrict ? "Select outlet" : "Select a district first"}</option>
-                          {outlets.map((o) => <option key={o} value={o}>{o}</option>)}
-                        </select>
-                      </Field>
-                    </div>
-                  </div>
-                );
-              })}
-              <button type="button" className="btn btn-ghost add-item-btn" onClick={addPurchase}>
-                + Add another invoice
-              </button>
-            </div>
-
-            {/* --- Product --- */}
-            <div className="section">
-              <h3>Products purchased</h3>
+              <h3>Purchase and products</h3>
               <div className="items-list">
-                {form.items.map((item, index) => {
-                  const ie = errors.items?.[index] || {};
-                  const packOptions = item.product ? QUANTITIES_BY_PRODUCT[item.product] || [] : [];
-                  const warrantyLabel = item.product ? WARRANTY_YEARS_BY_PRODUCT[item.product] : "";
+                <div className="invoice-card">
+                  <div className="item-row-head">
+                    <span className="item-number">Invoice 1</span>
+                  </div>
+                  <div className="grid grid-2">
+                    <Field label="Purchase date" error={errors.purchaseDate}>
+                      <input type="date" value={form.purchaseDate} onChange={update("purchaseDate")} max={todayISO()} />
+                    </Field>
+                    <Field label="Invoice number" error={errors.invoiceNumber}>
+                      <input type="text" value={form.invoiceNumber} onChange={update("invoiceNumber")} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-3">
+                    <Field label="Purchase state" error={errors.purchaseState}>
+                      <select value={form.purchaseState} onChange={updatePurchaseState}>
+                        <option value="">Select state</option>
+                        {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                    <Field
+                      label="Purchase district"
+                      error={errors.purchaseDistrict}
+                      hint={!form.purchaseState ? "Select a state first" : undefined}
+                    >
+                      <select value={form.purchaseDistrict} onChange={updatePurchaseDistrict} disabled={!form.purchaseState}>
+                        <option value="">{form.purchaseState ? "Select district" : "Select a state first"}</option>
+                        {purchaseDistrictOptions.map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </Field>
+                    <Field
+                      label="Outlet / dealer"
+                      error={errors.outlet}
+                      hint={!form.purchaseDistrict ? "Select a district first" : undefined}
+                    >
+                      <select value={form.outlet} onChange={update("outlet")} disabled={!form.purchaseDistrict}>
+                        <option value="">{form.purchaseDistrict ? "Select outlet" : "Select a district first"}</option>
+                        {outletOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                  {renderInvoiceProducts("main")}
+                </div>
+
+                {form.extraPurchases.map((p, index) => {
+                  const pe = errors.extraPurchases?.[index] || {};
+                  const districts = p.purchaseState ? DISTRICTS_BY_STATE[p.purchaseState] || [] : [];
+                  const outlets = p.purchaseDistrict ? OUTLETS_BY_DISTRICT[p.purchaseDistrict] || [] : [];
                   return (
-                    <div className="item-row" key={item.uid}>
+                    <div className="invoice-card" key={p.uid}>
                       <div className="item-row-head">
-                        <span className="item-number">Product {index + 1}</span>
-                        {form.items.length > 1 && (
-                          <button type="button" className="item-remove" onClick={() => removeItem(index)}>Remove</button>
-                        )}
-                      </div>
-                      <div className="grid grid-2">
-                        <Field label="Product name" error={ie.product}>
-                          <select value={item.product} onChange={updateItem(index, "product")}>
-                            <option value="">Select product</option>
-                            {PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}
-                          </select>
-                        </Field>
-                        <Field label="Pack size" error={ie.packSize} hint={!item.product ? "Select a product first" : undefined}>
-                          <select value={item.packSize} onChange={updateItem(index, "packSize")} disabled={!item.product}>
-                            <option value="">{item.product ? "Select pack size" : "Select a product first"}</option>
-                            {packOptions.map((q) => <option key={q} value={q}>{q}</option>)}
-                          </select>
-                        </Field>
-                      </div>
-
-                      {warrantyLabel && (
-                        <div className="warranty-chip">
-                          Warranty on this product: <strong>{warrantyLabel}</strong>
-                        </div>
-                      )}
-
-                      <div className="grid grid-2">
-                        <Field label="Number of containers" error={ie.containers}>
-                          <input type="number" min="1" value={item.containers} onChange={updateItem(index, "containers")} />
-                        </Field>
-                        <Field label="Shade type" error={ie.shadeType}>
-                          <select value={item.shadeType} onChange={updateItem(index, "shadeType")}>
-                            <option value="">Select</option>
-                            <option value="White">White</option>
-                            <option value="Tinted Shade">Tinted Shade</option>
-                          </select>
-                        </Field>
-                      </div>
-                      <Field label="Batch number(s)" error={ie.batchNumbersText} hint="Separate multiple batch numbers with commas">
-                        <input type="text" placeholder="e.g. B4471, B4472" value={item.batchNumbersText} onChange={updateItem(index, "batchNumbersText")} />
-                      </Field>
-
-                      {item.product && (
-                        <button type="button" className="add-packsize-btn" onClick={() => addPackSizeFor(index)}>
-                          + Add pack size for {item.product}
+                        <span className="item-number">Invoice {index + 2}</span>
+                        <button type="button" className="item-remove" onClick={() => removePurchase(index)}>
+                          Remove this invoice
                         </button>
-                      )}
+                      </div>
+                      <div className="grid grid-2">
+                        <Field label="Purchase date" error={pe.purchaseDate}>
+                          <input type="date" value={p.purchaseDate} onChange={updatePurchase(index, "purchaseDate")} max={todayISO()} />
+                        </Field>
+                        <Field label="Invoice number" error={pe.invoiceNumber}>
+                          <input type="text" value={p.invoiceNumber} onChange={updatePurchase(index, "invoiceNumber")} />
+                        </Field>
+                      </div>
+                      <div className="grid grid-3">
+                        <Field label="Purchase state" error={pe.purchaseState}>
+                          <select value={p.purchaseState} onChange={updatePurchase(index, "purchaseState")}>
+                            <option value="">Select state</option>
+                            {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                          </select>
+                        </Field>
+                        <Field label="Purchase district" error={pe.purchaseDistrict} hint={!p.purchaseState ? "Select a state first" : undefined}>
+                          <select value={p.purchaseDistrict} onChange={updatePurchase(index, "purchaseDistrict")} disabled={!p.purchaseState}>
+                            <option value="">{p.purchaseState ? "Select district" : "Select a state first"}</option>
+                            {districts.map((d) => <option key={d} value={d}>{d}</option>)}
+                          </select>
+                        </Field>
+                        <Field label="Outlet / dealer" error={pe.outlet} hint={!p.purchaseDistrict ? "Select a district first" : undefined}>
+                          <select value={p.outlet} onChange={updatePurchase(index, "outlet")} disabled={!p.purchaseDistrict}>
+                            <option value="">{p.purchaseDistrict ? "Select outlet" : "Select a district first"}</option>
+                            {outlets.map((o) => <option key={o} value={o}>{o}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                      {renderInvoiceProducts(p.uid)}
                     </div>
                   );
                 })}
               </div>
-              <button type="button" className="btn btn-ghost add-item-btn" onClick={addItem}>
-                + Add another product
+              <button type="button" className="btn btn-ghost add-item-btn" onClick={addPurchase}>
+                + Add another invoice
               </button>
             </div>
 
@@ -972,6 +1010,11 @@ function FormStyles() {
       .item-number { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--teal-600); }
       .item-remove { border: none; background: none; color: var(--status-danger); font-size: 12px; font-weight: 600; cursor: pointer; }
       .add-item-btn { margin-top: 16px; width: 100%; }
+      .invoice-card { border: 1.5px solid var(--line); border-radius: var(--radius-md); padding: 16px; background: #fff; }
+      .invoice-card > .item-row-head { margin-bottom: 14px; }
+      .invoice-products { margin-top: 6px; padding-top: 14px; border-top: 1px dashed var(--line); }
+      .invoice-products-title { display: block; font-size: 12px; font-weight: 700; color: var(--teal-600); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+      .invoice-products .add-item-btn { margin-top: 12px; }
       .add-packsize-btn {
         border: none; background: none; color: var(--teal-600); font-size: 12px; font-weight: 600;
         cursor: pointer; padding: 8px 0 12px; text-align: left;

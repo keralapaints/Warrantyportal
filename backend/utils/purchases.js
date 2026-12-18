@@ -53,4 +53,21 @@ function buildAdditionalPurchases(list, primaryInvoice) {
   return { value };
 }
 
-module.exports = { allPurchases, findPurchaseByInvoice, buildAdditionalPurchases, MAX_EXTRA_INVOICES };
+// Every product must be tied to one of the registration's invoices, and every invoice
+// must have at least one product. A product with no invoice (older form) goes to invoice 1.
+function linkItemsToInvoices(items, primaryInvoice, extras) {
+  const names = [String(primaryInvoice || "").trim(), ...extras.map((p) => p.invoiceNumber)];
+  const lower = names.map((n) => n.toLowerCase());
+  for (const it of items) {
+    const typed = String(it.invoiceNumber || "").trim() || names[0];
+    const at = lower.indexOf(typed.toLowerCase());
+    if (at === -1) return { error: `A product is linked to invoice "${typed}", which is not on this registration.` };
+    it.invoiceNumber = names[at];
+  }
+  const used = new Set(items.map((it) => it.invoiceNumber.toLowerCase()));
+  const empty = names.find((n) => !used.has(n.toLowerCase()));
+  if (empty) return { error: `Add at least one product for invoice ${empty}.` };
+  return {};
+}
+
+module.exports = { allPurchases, findPurchaseByInvoice, buildAdditionalPurchases, linkItemsToInvoices, MAX_EXTRA_INVOICES };
