@@ -306,7 +306,9 @@ function LostInvoiceReviewModal({ request, onClose, onResolved }) {
                 >
                   <span className="token-badge">{r.token}</span>
                   <span className="result-name">{r.customerName}</span>
-                  <span className="result-meta">{r.mobileNumber} · {r.siteName}</span>
+                    <span className="result-meta">
+                    {r.mobileNumber} · {r.siteName} · {String(r.status || "").replace(/_/g, " ")}
+                  </span>
                 </button>
               ))}
             </div>

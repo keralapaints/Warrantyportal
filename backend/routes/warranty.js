@@ -6,7 +6,7 @@ const { requireAdmin, requireRole } = require("../middleware/auth");
 const { PRODUCTS, WARRANTY_YEARS_BY_PRODUCT } = require("../data/productMaster");
 const { logActivity } = require("../utils/activityLog");
 const { sendRegistrationApprovedEmail, sendRegistrationRejectedEmail } = require("../utils/email");
-const { asText, containsRegex, exactRegex } = require("../utils/regex");
+const { asText, containsRegex, exactRegex, mobileKey } = require("../utils/regex");
 const { claimEligibility } = require("../utils/claimEligibility");
 const { allPurchases, findPurchaseByInvoice, buildAdditionalPurchases, linkItemsToInvoices } = require("../utils/purchases");
 
@@ -85,6 +85,15 @@ function validateItemsAndApplications(items, applications) {
   if (completionBeforeStart) {
     return "Painting completion date cannot be before the painting start date.";
   }
+  // The warranty runs from the completion date, so a date in the future would stretch it.
+  // (6 hours of slack: the server clock is on UTC and India is 5½ hours ahead of it.)
+  const latestAllowed = Date.now() + 6 * 60 * 60 * 1000;
+  const inFuture = applications.find(
+    (a) => a && [a.paintingStartDate, a.paintingCompletionDate].some((d) => d && new Date(d).getTime() > latestAllowed)
+  );
+  if (inFuture) {
+    return "Painting dates cannot be in the future. Please register after the painting is complete.";
+  }
   return null;
 }
 
@@ -133,7 +142,7 @@ router.post("/register", async (req, res) => {
     const normalizedEmail = String(email || "").trim().toLowerCase();
     const otpRecord = await OtpVerification.findOne({ email: normalizedEmail });
     if (!otpRecord || !otpRecord.verified) {
-      return res.status(400).json({ message: "Please verify your email before submitting." });
+      return res.status(400).json({ message: "Please verify your email before submitting.", code: "EMAIL_NOT_VERIFIED" });
     }
 
     if (!declarations || REQUIRED_DECLARATIONS.some((key) => declarations[key] !== true)) {
@@ -224,7 +233,7 @@ router.post("/register", async (req, res) => {
 router.get("/verify", async (req, res) => {
   try {
     const invoiceRe = exactRegex(req.query.invoiceNumber);
-    const mobile = asText(req.query.contactNumber);
+       const mobile = mobileKey(req.query.contactNumber);
     if (!invoiceRe || !mobile) {
       return res
         .status(400)
@@ -234,13 +243,18 @@ router.get("/verify", async (req, res) => {
     // A customer who was rejected and registered again has two records for the same invoice.
     // Show the newest one that is still alive; only fall back to a rejected one if that is all there is.
     // The invoice can be any one of the invoices on the registration.
-    const matches = await WarrantyRegistration.find({
-      $or: [{ invoiceNumber: invoiceRe }, { "additionalPurchases.invoiceNumber": invoiceRe }],
-      mobileNumber: mobile,
-    }).sort({ createdAt: -1 });
-    const registration = matches.find((r) => !["REJECTED", "CANCELLED"].includes(r.status)) || matches[0];
+    // Phone numbers are compared by their last 10 digits, so "+91 98470 12345" and "9847012345" match.
+    const matches = (
+      await WarrantyRegistration.find({
+        $or: [{ invoiceNumber: invoiceRe }, { "additionalPurchases.invoiceNumber": invoiceRe }],
+      }).sort({ createdAt: -1 })
+    ).filter((r) => mobileKey(r.mobileNumber) === mobile);
+    // One invoice can be on several registrations (another site, or products added later).
+    // Send back every live one so the customer can choose; a rejected one only if that is all there is.
+    const alive = matches.filter((r) => !["REJECTED", "CANCELLED"].includes(r.status));
+    const pool = alive.length ? alive : matches.slice(0, 1);
 
-    if (!registration) {
+    if (pool.length === 0) {
       return res.status(404).json({
         registered: false,
         message: "No warranty registration found for that invoice number and mobile number.",
@@ -249,10 +263,11 @@ router.get("/verify", async (req, res) => {
 
     // The Claim page uses this to explain "still under review" / "warranty ended"
     // up front, instead of letting the person fill in a claim that will be refused.
+    const describe = (registration) => {
     const eligibility = claimEligibility(registration);
     const purchase = findPurchaseByInvoice(registration, req.query.invoiceNumber) || allPurchases(registration)[0];
 
-    res.json({
+    return {
       registered: true,
       claimable: eligibility.claimable,
       claimMessage: eligibility.message,
@@ -272,7 +287,13 @@ router.get("/verify", async (req, res) => {
         warrantyExpiresOn: eligibility.items[i].expiresOn,
         warrantyExpired: eligibility.items[i].expired,
       })),
-    });
+    };
+    };
+
+    const registrations = pool.map(describe);
+    // A claimable one goes first: an approved registration must never be hidden by a newer one still under review.
+    const first = registrations.find((r) => r.claimable) || registrations[0];
+    res.json({ ...first, registrations });
   } catch (err) {
     console.error(err);
     res.status(500).json({ registered: false, message: "Something went wrong. Please try again." });

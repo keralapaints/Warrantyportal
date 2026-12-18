@@ -258,10 +258,23 @@ router.patch("/:id/assign", requireRole("admin"), async (req, res) => {
   }
 });
 
+// Runs the photo upload and turns its errors (photo too big, wrong file type) into a
+// clear message, instead of "Unexpected server error."
+function uploadPhoto(req, res, next) {
+  upload.single("image")(req, res, (err) => {
+    if (!err) return next();
+    const message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "That photo is too large. Please choose a photo smaller than 10 MB."
+        : err.message || "Could not upload the photo. Please try again.";
+    res.status(400).json({ message });
+  });
+}
+
 router.patch(
   "/:id/submit",
   requireRole("manager"),
-  upload.single("image"),
+  uploadPhoto,
   async (req, res) => {
     try {
       const { description } = req.body;

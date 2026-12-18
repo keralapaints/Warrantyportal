@@ -29,4 +29,10 @@ function exactRegex(value) {
   return text ? new RegExp("^" + escapeRegex(text) + "$", "i") : null;
 }
 
-module.exports = { asText, escapeRegex, containsRegex, exactRegex };
+// The last 10 digits of a phone number, so "+91 98470 12345", "098470-12345" and
+// "9847012345" all count as the same number. Returns "" when there are no digits.
+function mobileKey(value) {
+  return asText(value).replace(/\D/g, "").slice(-10);
+}
+
+module.exports = { asText, escapeRegex, containsRegex, exactRegex, mobileKey };

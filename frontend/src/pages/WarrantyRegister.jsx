@@ -313,8 +313,16 @@ export default function WarrantyRegister() {
       if (a.paintingStartDate && form.purchaseDate && a.paintingStartDate < form.purchaseDate) {
         ae.paintingStartDate = "Cannot be before the purchase date.";
       }
-      if (a.paintingCompletionDate && a.paintingStartDate && a.paintingCompletionDate < a.paintingStartDate) {
+        if (a.paintingCompletionDate && a.paintingStartDate && a.paintingCompletionDate < a.paintingStartDate) {
         ae.paintingCompletionDate = "Cannot be before the painting start date.";
+      }
+      // Today's date on the customer's own device. The warranty runs from the completion date,
+      // so neither painting date may be in the future.
+      const now = new Date();
+      const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      if (a.paintingStartDate > today) ae.paintingStartDate = "Cannot be in the future.";
+      if (a.paintingCompletionDate > today) {
+        ae.paintingCompletionDate = "Cannot be in the future. Register once the painting is complete.";
       }
       if (!a.applicationArea) ae.applicationArea = "Select interior or exterior.";
       if (!a.paintedAreaSqft || Number(a.paintedAreaSqft) <= 0) ae.paintedAreaSqft = "Enter the painted area.";
@@ -348,8 +356,13 @@ export default function WarrantyRegister() {
   async function handleSubmit(ev) {
     ev.preventDefault();
     setSubmitError("");
-    if (!validate()) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+     if (!validate()) {
+      setSubmitError("Some details are missing or not valid. Please check the fields marked in red.");
+      // Wait for the red messages to be drawn, then take the customer to the first one.
+      setTimeout(() => {
+        const first = document.querySelector(".form-card .has-error, .form-card .error-text");
+        if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
       return;
     }
 
@@ -389,7 +402,16 @@ export default function WarrantyRegister() {
       const { data } = await client.post("/warranty/register", payload);
       setResult(data);
     } catch (err) {
-      setSubmitError(err.response?.data?.message || "Could not register. Please try again.");
+      if (err.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+        // The server no longer holds this email as verified (it lapses 2 hours after verifying).
+        // Unlock the email box so the customer can verify again without losing the form.
+        setOtpStep("idle");
+        setOtp("");
+        setResendCooldown(0);
+        setSubmitError("Your email verification has expired. Press Send code, verify your email again, then submit. Your details are still here.");
+      } else {
+        setSubmitError(err.response?.data?.message || "Could not register. Please try again.");
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSubmitting(false);

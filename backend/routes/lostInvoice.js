@@ -5,6 +5,7 @@ const Complaint = require("../models/Complaint");
 const { requireAdmin, requireRole } = require("../middleware/auth");
 const { logActivity } = require("../utils/activityLog");
 const { containsRegex } = require("../utils/regex");
+const { claimEligibility, formatDate } = require("../utils/claimEligibility");
 
 const router = express.Router();
 
@@ -91,13 +92,29 @@ router.patch("/:id/approve", async (req, res) => {
       return res.status(400).json({ message: "No warranty registration found with that token." });
     }
 
-    const items =
-      Array.isArray(itemIndices) && itemIndices.length > 0
-        ? registration.items.filter((_, i) => itemIndices.includes(i))
-        : registration.items;
+    // Same rules as a normal claim: the registration must be approved...
+    const eligibility = claimEligibility(registration);
+    if (eligibility.code === "NOT_APPROVED") {
+      return res.status(400).json({
+        message: `Registration ${registration.token} is ${registration.status.replace(/_/g, " ").toLowerCase()}, so a claim can't be created on it. Approve the registration first, or choose another one.`,
+      });
+    }
+
+    const picked = registration.items
+      .map((_, i) => i)
+      .filter((i) => !Array.isArray(itemIndices) || itemIndices.length === 0 || itemIndices.includes(i));
+    const items = picked.map((i) => registration.items[i]);
 
     if (!items || items.length === 0) {
       return res.status(400).json({ message: "Select at least one product from the registration." });
+    }
+
+    // ...and the warranty on every chosen product must still be running.
+    const ended = picked.map((i) => eligibility.items[i]).find((c) => c.expired);
+    if (ended) {
+      return res.status(400).json({
+        message: `The warranty on ${ended.product} ended on ${formatDate(ended.expiresOn)}, so a claim can't be created for it.`,
+      });
     }
 
     const complaint = await Complaint.create({

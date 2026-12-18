@@ -13,6 +13,7 @@ export default function WarrantyClaim() {
   const [verifyError, setVerifyError] = useState("");
   const [registration, setRegistration] = useState(null);
   const [blockedMessage, setBlockedMessage] = useState("");
+  const [choices, setChoices] = useState([]); // filled when one invoice is on several registrations
 
   async function handleVerify(e) {
     e.preventDefault();
@@ -30,6 +31,13 @@ export default function WarrantyClaim() {
            // Registration found, but a claim can't be filed yet (still under review,
       // rejected, cancelled, or the warranty has ended): say so instead of
       // letting the person fill in a claim that would be refused.
+      // The invoice is on more than one registration: let the customer choose which one.
+      setChoices([]);
+      if (Array.isArray(data.registrations) && data.registrations.length > 1) {
+        setChoices(data.registrations);
+        setStep("choose");
+        return;
+      }
       if (data.claimable === false) {
         setBlockedMessage(data.claimMessage || "A claim can't be filed on this registration right now.");
         return;
@@ -44,7 +52,49 @@ export default function WarrantyClaim() {
   }
 
   if (step === "claim" && registration) {
-    return <ClaimForm registration={registration} onBack={() => setStep("verify")} />;
+    return <ClaimForm registration={registration} onBack={() => setStep(choices.length > 1 ? "choose" : "verify")} />;
+  }
+
+  if (step === "choose") {
+    return (
+      <div className="page-shell">
+        <div className="container narrow">
+          <div className="glass-card verify-card">
+            <span className="eyebrow">Kerala Paints · Warranty</span>
+            <h1>Which registration is this about?</h1>
+            <p className="verify-intro">
+              This invoice is on {choices.length} registrations. Choose the one your claim is about.
+            </p>
+            <div className="item-checklist" style={{ marginTop: 18 }}>
+              {choices.map((r) => (
+                <button
+                  type="button"
+                  key={r.token}
+                  className="item-check-row"
+                  disabled={!r.claimable}
+                  style={{ width: "100%", textAlign: "left", font: "inherit", color: "inherit", opacity: r.claimable ? 1 : 0.65, cursor: r.claimable ? "pointer" : "default" }}
+                  onClick={() => {
+                    setRegistration(r);
+                    setStep("claim");
+                  }}
+                >
+                  <span>
+                    <strong>{r.siteName}</strong> · {r.items.map((it) => it.product).join(", ")}
+                    <em style={{ display: "block", marginTop: 4, fontStyle: "normal", fontSize: 12.5, color: "var(--ink-muted)" }}>
+                      {r.claimable ? `Registration ${r.token}` : r.claimMessage}
+                    </em>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button type="button" className="track-link as-button" style={{ marginTop: 22 }} onClick={() => setStep("verify")}>
+              ← Verify a different invoice
+            </button>
+          </div>
+        </div>
+        <VerifyStyles />
+      </div>
+    );
   }
 
   return (
