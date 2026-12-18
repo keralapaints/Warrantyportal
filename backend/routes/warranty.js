@@ -98,7 +98,7 @@ function buildItemsPayload(items) {
       packQty !== null && !Number.isNaN(containers)
         ? `${(packQty * containers).toFixed(2).replace(/\.00$/, "")} ${unit}`.trim()
         : "";
-       return {
+    return {
       invoiceNumber: it.invoiceNumber || "",
       product: it.product,
       packSize: it.packSize,
@@ -142,7 +142,9 @@ router.post("/register", async (req, res) => {
 
     const itemsError = validateItemsAndApplications(items, applications);
     if (itemsError) return res.status(400).json({ message: itemsError });
-     const linked = linkItemsToInvoices(items, req.body.invoiceNumber, extras.value);
+    const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
+    if (extras.error) return res.status(400).json({ message: extras.error });
+    const linked = linkItemsToInvoices(items, req.body.invoiceNumber, extras.value);
     if (linked.error) return res.status(400).json({ message: linked.error });
 
     if (req.body.purchaseDate) {
@@ -314,6 +316,8 @@ router.post("/", requireRole("admin"), async (req, res) => {
     if (itemsError) return res.status(400).json({ message: itemsError });
     const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
     if (extras.error) return res.status(400).json({ message: extras.error });
+    const linked = linkItemsToInvoices(items, req.body.invoiceNumber, extras.value);
+    if (linked.error) return res.status(400).json({ message: linked.error });
 
     const reason = asText(rejectionReason);
     if (status === "REJECTED" && !reason) {
@@ -392,6 +396,8 @@ router.patch("/:id", requireRole("admin"), async (req, res) => {
     if (itemsError) return res.status(400).json({ message: itemsError });
     const extras = buildAdditionalPurchases(req.body.additionalPurchases, req.body.invoiceNumber);
     if (extras.error) return res.status(400).json({ message: extras.error });
+    const linked = linkItemsToInvoices(items, req.body.invoiceNumber, extras.value);
+    if (linked.error) return res.status(400).json({ message: linked.error });
 
     // Rejecting needs a reason (unless one is already on file from an earlier rejection).
     const reason = asText(rejectionReason);
