@@ -58,7 +58,13 @@ const warrantyRegistrationSchema = new mongoose.Schema(
       enum: ["SUBMITTED", "UNDER_VERIFICATION", "APPROVED", "WARRANTY_ISSUED", "REJECTED", "CANCELLED"],
       default: "SUBMITTED",
     },
-    rejectionReason: { type: String, trim: true, default: "" },
+      rejectionReason: { type: String, trim: true, default: "" },
+
+    // Note written by our Admin / Happiness Manager. The customer can read it on the
+    // warranty portal, and it is printed in the "registration approved" email.
+    adminNote: { type: String, trim: true, default: "", maxlength: 1000 },
+    adminNoteBy: { type: String, trim: true, default: "" }, // "Admin" or "Happiness Manager"
+    adminNoteAt: { type: Date },
 
     customerName: { type: String, required: true, trim: true, minlength: 2 },
     mobileNumber: {

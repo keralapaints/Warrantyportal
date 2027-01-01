@@ -13,6 +13,7 @@ export default function WarrantyClaim() {
   const [verifyError, setVerifyError] = useState("");
   const [registration, setRegistration] = useState(null);
   const [blockedMessage, setBlockedMessage] = useState("");
+  const [blockedNote, setBlockedNote] = useState(null);
   const [choices, setChoices] = useState([]); // filled when one invoice is on several registrations
 
   async function handleVerify(e) {
@@ -40,6 +41,7 @@ export default function WarrantyClaim() {
       }
       if (data.claimable === false) {
         setBlockedMessage(data.claimMessage || "A claim can't be filed on this registration right now.");
+        setBlockedNote(data.adminNote ? { text: data.adminNote, by: data.adminNoteBy } : null);
         return;
       }
       setRegistration(data);
@@ -125,6 +127,7 @@ export default function WarrantyClaim() {
               </div>
             )}
             {blockedMessage && <div className="verify-error">{blockedMessage}</div>}
+            {blockedMessage && blockedNote && <TeamNote note={blockedNote.text} by={blockedNote.by} />}
             <button type="submit" className="btn btn-primary" disabled={verifying} style={{ width: "100%", marginTop: 20 }}>
               {verifying ? "Checking…" : "Verify & continue"}
             </button>
@@ -227,6 +230,8 @@ function ClaimForm({ registration, onBack }) {
             {registration.outlet} · Invoice {registration.invoiceNumber}
           </p>
 
+            <TeamNote note={registration.adminNote} by={registration.adminNoteBy} />
+
           <form onSubmit={handleSubmit}>
             <div className="field" style={{ marginTop: 18 }}>
               <label>Which product(s) is this about?</label>
@@ -266,6 +271,18 @@ function ClaimForm({ registration, onBack }) {
         </div>
       </div>
       <VerifyStyles />
+    </div>
+  );
+}
+
+// The note our Admin / Happiness Manager left on this registration. Shows nothing when there is none.
+function TeamNote({ note, by }) {
+  if (!note) return null;
+  return (
+    <div style={{ marginTop: 18, background: "rgba(15,138,128,0.07)", border: "1px solid var(--line)", borderRadius: 9, padding: "12px 14px", fontSize: 13.5, lineHeight: 1.55 }}>
+      <strong style={{ display: "block", marginBottom: 3 }}>Note from our team</strong>
+      <div style={{ whiteSpace: "pre-line" }}>{note}</div>
+      <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--ink-muted)" }}>Added by our {by || "Admin"}</div>
     </div>
   );
 }

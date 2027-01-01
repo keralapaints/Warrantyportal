@@ -434,6 +434,16 @@ function RegistrationDetailModal({ registration: r, onClose, onEdit, onDelete, d
             <span>To fix it: click Edit, correct the details, then set the status back to Submitted or Approved.</span>
           </div>
         )}
+        {r.adminNote && (
+          <div className="staff-note">
+            <strong>Note for the customer</strong>
+            <p>{r.adminNote}</p>
+            <span>
+              Added by our {r.adminNoteBy || "Admin"}
+              {r.adminNoteAt ? ` · ${formatDateTime(r.adminNoteAt)}` : ""}
+            </span>
+          </div>
+        )}
         <span className="detail-label">Customer</span>
         <div className="detail-grid">
           <Detail label="Customer code" value={r.publicCode} />
@@ -883,6 +893,9 @@ function DashStyles() {
       .delete-btn { color: var(--status-danger); }
       .reject-note { background: #fdf3f2; border: 1px solid #f3d3d0; border-radius: 9px; padding: 11px 14px; font-size: 13.5px; color: var(--ink); line-height: 1.5; margin-bottom: 8px; }
       .reject-note span { display: block; margin-top: 4px; font-size: 12.5px; color: var(--ink-muted); }
+      .staff-note { background: #eef6fb; border: 1px solid #cfe3f0; border-radius: 9px; padding: 11px 14px; font-size: 13.5px; color: var(--ink); line-height: 1.5; margin-bottom: 8px; }
+      .staff-note p { margin: 3px 0 0; white-space: pre-line; }
+      .staff-note span { display: block; margin-top: 6px; font-size: 12.5px; color: var(--ink-muted); }
 
       @media (max-width: 1100px) {
         .board-5 { grid-template-columns: repeat(3, 1fr); }

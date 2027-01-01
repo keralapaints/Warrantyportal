@@ -65,7 +65,8 @@ function toDateInput(d) {
 function emptyForm() {
   return {
     status: "SUBMITTED",
-    rejectionReason: "",
+      rejectionReason: "",
+    adminNote: "",
     customerName: "", mobileNumber: "", email: "", customerType: "", alternateMobile: "",
     siteName: "", houseNo: "", street: "", panchayat: "", siteDistrict: "", siteState: "Kerala",
     pincode: "", propertyType: "", paintingType: "", buildingAge: "",
@@ -109,7 +110,8 @@ function fromRegistration(r) {
   }
   return {
     status: r.status || "SUBMITTED",
-    rejectionReason: r.rejectionReason || "",
+      rejectionReason: r.rejectionReason || "",
+    adminNote: r.adminNote || "",
     customerName: r.customerName || "", mobileNumber: r.mobileNumber || "", email: r.email || "",
     customerType: r.customerType || "", alternateMobile: r.alternateMobile || "",
     siteName: r.siteName || "", houseNo: r.houseNo || "", street: r.street || "", panchayat: r.panchayat || "",
@@ -516,6 +518,14 @@ export default function AdminRegistrationForm({ mode, initialData, registrationI
               ))}
             </select>
           </Field>
+          <div style={{ margin: "14px 0" }}>
+            <Field
+              label="Note for the customer (optional)"
+              hint="The customer can read this on the warranty portal. It is also printed in the approval email, which is sent once, when the status changes to APPROVED. Don't write private remarks here."
+            >
+              <textarea rows={3} maxLength={1000} value={form.adminNote} onChange={update("adminNote")} />
+            </Field>
+          </div>
           {form.status === "REJECTED" && (
             <Field
               label="Reason for rejection"

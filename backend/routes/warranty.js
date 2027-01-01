@@ -46,6 +46,27 @@ async function notifyApproved(registration) {
   }
 }
 
+// The note our Admin / Happiness Manager leaves for the customer. The customer sees it on the
+// claim page and in the "registration approved" e-mail, signed with the label below.
+const NOTE_AUTHOR = { admin: "Admin", happiness_manager: "Happiness Manager" };
+const NOTE_MAX = 1000;
+
+// Copies the note from the request onto the registration (or onto the object we are about to create).
+// It does nothing when the request has no "adminNote", or the text did not change, so saving a
+// registration again never changes who the note is signed by.
+// Returns an error message when the note can't be used, otherwise null.
+function applyAdminNote(target, body, actor) {
+  if (body.adminNote === undefined) return null;
+  if (typeof body.adminNote !== "string") return "The note must be text.";
+  const text = body.adminNote.trim();
+  if (text.length > NOTE_MAX) return `The note can be at most ${NOTE_MAX} characters.`;
+  if (text === (target.adminNote || "")) return null;
+  target.adminNote = text;
+  target.adminNoteBy = text ? NOTE_AUTHOR[actor.role] || "Admin" : "";
+  target.adminNoteAt = text ? new Date() : undefined;
+  return null;
+}
+
 const REJECTION_REASON_REQUIRED =
   "Please give a reason for rejecting this registration. It is emailed to the customer.";
 
@@ -271,6 +292,8 @@ router.get("/verify", async (req, res) => {
       registered: true,
       claimable: eligibility.claimable,
       claimMessage: eligibility.message,
+      adminNote: registration.adminNote || "", // the note from our Admin / Happiness Manager
+      adminNoteBy: registration.adminNote ? registration.adminNoteBy || "Admin" : "",
       token: registration.publicCode, // customers only ever see the random code
       status: registration.status,
       customerName: registration.customerName,
@@ -366,7 +389,10 @@ router.post("/", requireRole("admin"), async (req, res) => {
     payload.declarations = declarations;
     payload.declarationAcceptedAt = new Date();
     if (status) payload.status = status;
-    if (status === "REJECTED") payload.rejectionReason = reason;
+      if (status === "REJECTED") payload.rejectionReason = reason;
+
+    const noteError = applyAdminNote(payload, req.body, req.admin);
+    if (noteError) return res.status(400).json({ message: noteError });
 
     const registration = await WarrantyRegistration.create(payload);
 
@@ -442,6 +468,9 @@ router.patch("/:id", requireRole("admin"), async (req, res) => {
     } else {
       registration.rejectionReason = "";
     }
+
+      const noteError = applyAdminNote(registration, req.body, req.admin);
+    if (noteError) return res.status(400).json({ message: noteError });
 
     await registration.save();
 

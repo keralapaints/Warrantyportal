@@ -53,6 +53,17 @@ async function sendOtpEmail(email, otp) {
   return data;
 }
 
+// The "Note from our team" box in the approval e-mail. Empty when there is no note.
+function teamNoteHtml(registration) {
+  if (!registration.adminNote) return "";
+  return `
+        <div style="background: #eef6fb; border-left: 3px solid #0a78ab; border-radius: 6px; padding: 12px 14px; margin: 16px 0; font-size: 14px; color: #0b1f2a;">
+          <strong>Note from our team</strong><br>
+          ${escapeHtml(registration.adminNote).replace(/\r?\n/g, "<br>")}
+          <div style="margin-top: 8px; font-size: 12.5px; color: #56697a;">Added by our ${escapeHtml(registration.adminNoteBy || "Admin")}</div>
+        </div>`;
+}
+
 async function sendRegistrationApprovedEmail(registration) {
   const baseUrl = siteUrl();
   const claimUrl = `${baseUrl}/claim`;
@@ -82,6 +93,7 @@ async function sendRegistrationApprovedEmail(registration) {
         <div style="font-family: monospace; font-size: 20px; font-weight: 700; color: #0a78ab; margin: 16px 0;">
           ${escapeHtml(registration.publicCode)}
         </div>
+        ${teamNoteHtml(registration)}
         <p style="font-size: 14px; color: #0b1f2a; margin-bottom: 6px;">Registered products:</p>
         <ul style="font-size: 14px; color: #0b1f2a; margin-top: 0;">${productList}</ul>
         <p style="font-size: 14px; color: #0b1f2a;">
